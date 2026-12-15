@@ -24,6 +24,9 @@
   Relancer le script complète une installation existante ; -MettreAJour
   retélécharge les applications.
 
+  -MenuContextuel ajoute « Ouvrir avec VS Code (portable) » au clic droit de
+  l'Explorateur (registre de l'utilisateur, sur ce PC seulement).
+
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\portable\installer.ps1 -Destination E:\Tools\ClaudePortable -AvecDepot
 #>
@@ -32,6 +35,7 @@ param(
   [string]$Destination = "E:\Tools\ClaudePortable",
   [switch]$MettreAJour,
   [switch]$AvecDepot,
+  [switch]$MenuContextuel,
   [string]$DepotUrl = "https://github.com/sebhuet/aikido-kannagara.git"
 )
 
@@ -449,12 +453,20 @@ if ($AvecDepot) {
   else { Executer $git @("clone", $DepotUrl, $depot) }
 }
 
+# ---------------------------------------------------------------- Clic droit (facultatif)
+# Seul réglage écrit sur le PC (registre HKCU de l'utilisateur, sans droits admin).
+if ($MenuContextuel) {
+  Etape "Clic droit « Ouvrir avec VS Code (portable) »"
+  Executer (Join-Path $Racine "MenuContextuel.cmd") @("ajouter")
+}
+
 Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 
 Etape "Terminé"
 Write-Host "  Distribution prête dans $Racine"
 Write-Host "  - Demarrer.cmd         : menu (VS Code, terminal, Claude, état des outils)"
 Write-Host "  - VSCode.cmd           : VS Code portable avec Claude Code"
+Write-Host "  - MenuContextuel.cmd   : clic droit « Ouvrir avec VS Code (portable) » (ajouter / retirer)"
 Write-Host "  - Terminal-Claude.cmd  : invite de commandes (claude, git, node, python, strata, soffice...)"
 Write-Host ""
 Write-Host "  Première utilisation : lancer Terminal-Claude.cmd, taper « claude » et se connecter."

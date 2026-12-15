@@ -30,6 +30,8 @@ powershell -ExecutionPolicy Bypass -File tools\portable\installer.ps1 -Destinati
 
 - `-Destination` : dossier cible (par défaut `E:\Tools\ClaudePortable`).
 - `-AvecDepot` : clone aussi le dépôt du site dans `projets\aikido-kannagara`.
+- `-MenuContextuel` : ajoute « Ouvrir avec VS Code (portable) » au clic droit de
+  l'Explorateur sur ce PC (voir plus bas).
 - `-MettreAJour` : retélécharge toutes les applications et les skills, et met à
   jour Claude Code et les bibliothèques. Les extensions, réglages et connexions
   sont conservés.
@@ -44,6 +46,7 @@ complète une installation interrompue.
 ClaudePortable\
 ├── Demarrer.cmd          # lanceur principal : menu ou action (code, terminal, claude, etat)
 ├── VSCode.cmd            # raccourci : Demarrer.cmd code
+├── MenuContextuel.cmd    # clic droit « Ouvrir avec VS Code (portable) » : ajouter, retirer
 ├── Terminal-Claude.cmd   # raccourci : Demarrer.cmd terminal
 ├── env.cmd               # variables d'environnement, appelé par tous les lanceurs
 ├── bin\                  # strata-mcp.cmd, markitdown(.cmd) : en tête du PATH
@@ -86,6 +89,7 @@ Demarrer.cmd terminal         invite de commandes préparée
 Demarrer.cmd claude           Claude Code dans une invite de commandes
 Demarrer.cmd etat             chemins détectés et outils trouvés ou manquants
 Demarrer.cmd recherche        démarre SearXNG (recherche web locale)
+Demarrer.cmd clic-droit       active ou retire le clic droit « Ouvrir avec VS Code »
 ```
 
 Aucune configuration ne contient de chemin absolu : la clé peut changer de lettre
@@ -96,6 +100,28 @@ espaces, que LibreOffice supporte mal.
 
 `env.cmd` autorise aussi Git à ouvrir les dépôts de la clé (`safe.directory`),
 sinon refusés sur une clé exFAT (« dubious ownership »).
+
+## Clic droit « Ouvrir avec VS Code (portable) »
+
+Dans l'Explorateur, sur un fichier, un dossier ou le fond d'un dossier ouvert.
+Sous Windows 11, l'entrée est dans « Afficher plus d'options » (ou Maj + clic droit).
+
+```
+MenuContextuel.cmd ajouter     (ou Demarrer.cmd, choix 6, ou installer.ps1 -MenuContextuel)
+MenuContextuel.cmd retirer
+```
+
+- C'est le seul réglage de la distribution écrit sur le PC : dans le registre de
+  l'utilisateur (`HKCU\Software\Classes\*`, `Directory` et `Directory\Background`,
+  clé `VSCodePortable`), sans droits administrateur. Il est donc à activer sur
+  chaque PC, et à retirer avant de rendre un PC prêté.
+- L'entrée lance `VSCode.cmd` : VS Code s'ouvre avec tout l'environnement portable
+  (Claude, Git, Python, Strata...).
+- Le registre contient forcément le chemin de la clé (par exemple `E:\...`). À chaque
+  lancement, `Demarrer.cmd` le remet à jour s'il est activé sur ce PC : après un
+  changement de lettre, il suffit d'ouvrir `Demarrer.cmd` une fois.
+- Une petite fenêtre noire apparaît un instant au clic : c'est `VSCode.cmd` qui
+  prépare l'environnement.
 
 ## Première utilisation
 

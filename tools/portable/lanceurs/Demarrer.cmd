@@ -9,6 +9,7 @@ rem   Demarrer.cmd terminal          invite de commandes preparee
 rem   Demarrer.cmd claude            Claude Code dans une invite de commandes
 rem   Demarrer.cmd etat              chemins detectes et versions des outils
 rem   Demarrer.cmd recherche         SearXNG (recherche web locale) dans une fenetre
+rem   Demarrer.cmd clic-droit        active ou retire "Ouvrir avec VS Code" (clic droit)
 setlocal
 call "%~dp0env.cmd" || (pause & exit /b 1)
 
@@ -18,6 +19,9 @@ if not exist "%PROJET%\" set "PROJET=%PORTABLE_ROOT%"
 rem Avertissement : le profil LibreOffice (URL file:///) supporte mal les espaces
 if not "%PORTABLE_ROOT%"=="%PORTABLE_ROOT: =%" echo [!] La racine contient des espaces : LibreOffice peut echouer. Prefere par exemple E:\Tools\ClaudePortable
 call :derniere_racine
+rem Clic droit "Ouvrir avec VS Code (portable)" : chemins remis a jour s'il est active
+rem sur ce PC (la lettre de la cle a pu changer). Rien n'est ecrit s'il ne l'est pas.
+call "%PORTABLE_ROOT%\MenuContextuel.cmd" actualiser
 
 set "ACTION=%~1"
 if /i "%ACTION%"=="code" goto code
@@ -25,6 +29,7 @@ if /i "%ACTION%"=="terminal" goto terminal
 if /i "%ACTION%"=="claude" goto claude
 if /i "%ACTION%"=="etat" goto etat
 if /i "%ACTION%"=="recherche" goto recherche
+if /i "%ACTION%"=="clic-droit" goto clic_droit
 if not "%ACTION%"=="" (echo Action inconnue : %ACTION% & exit /b 2)
 
 :menu
@@ -36,9 +41,11 @@ echo   2  Terminal (claude, git, node, python, strata, soffice, pandoc)
 echo   3  Claude Code dans le terminal
 echo   4  Etat : chemins et versions
 echo   5  SearXNG : recherche web locale (%SEARXNG_URL%)
+echo   6  Clic droit "Ouvrir avec VS Code" : activer ou retirer sur ce PC
 echo   Q  Quitter
-choice /c 12345Q /n /m " Choix : "
-if errorlevel 6 exit /b 0
+choice /c 123456Q /n /m " Choix : "
+if errorlevel 7 exit /b 0
+if errorlevel 6 (call :clic_droit & pause & goto menu)
 if errorlevel 5 goto recherche
 if errorlevel 4 (call :afficher_etat & pause & goto menu)
 if errorlevel 3 goto claude
@@ -64,6 +71,11 @@ start "SearXNG" /min "%PORTABLE_ROOT%\bin\searxng.cmd"
 echo SearXNG demarre : %SEARXNG_URL% (fenetre reduite "SearXNG", a fermer pour l'arreter)
 exit /b 0
 
+:clic_droit
+reg query "HKCU\Software\Classes\Directory\shell\VSCodePortable" >nul 2>nul
+if errorlevel 1 (call "%PORTABLE_ROOT%\MenuContextuel.cmd" ajouter) else (call "%PORTABLE_ROOT%\MenuContextuel.cmd" retirer)
+exit /b 0
+
 :etat
 call :afficher_etat
 exit /b 0
@@ -82,6 +94,7 @@ echo.
 python -c "import docx, openpyxl, pptx, markitdown; print('  [ok] bibliotheques Python Office')" 2>nul || echo   [--] bibliotheques Python Office
 for /d %%D in ("%PLAYWRIGHT_BROWSERS_PATH%\chromium-*") do echo   [ok] Playwright : %%~nxD
 if not exist "%PLAYWRIGHT_BROWSERS_PATH%\" echo   [--] Chromium pour Playwright
+reg query "HKCU\Software\Classes\Directory\shell\VSCodePortable" >nul 2>nul && (echo   [ok] Clic droit VS Code active sur ce PC) || (echo   [..] Clic droit VS Code non active : Demarrer.cmd clic-droit)
 if exist "%PORTABLE_APPS%\searxng\src\searx\webapp.py" (echo   [ok] SearXNG installe) else (echo   [--] SearXNG)
 curl.exe -s -o nul --max-time 2 "%SEARXNG_URL%/healthz" 2>nul && (echo   [ok] SearXNG repond sur %SEARXNG_URL%) || (echo   [..] SearXNG arrete : il demarre a la premiere recherche)
 exit /b 0
