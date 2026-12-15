@@ -11,7 +11,8 @@
     apps\strata   Strata, terminal (commande « strata ») : modèles d'IA en local
                   https://github.com/Niko1221/Strata
     data\...      réglages Claude, paquets npm, profils et modèles Strata, gitconfig
-  puis installe Claude Code (npm) et l'extension VS Code Claude Code.
+  puis installe Claude Code (npm), l'extension VS Code Claude Code, et déclare le
+  serveur MCP de Strata dans Claude Code (lanceur bin\strata-mcp.cmd).
 
   Tout est relatif au dossier de destination : la clé peut changer de lettre.
   Relancer le script complète une installation existante ; -MettreAJour
@@ -63,7 +64,7 @@ function Vider($dossier) {
 }
 
 New-Item -ItemType Directory -Force -Path $Racine, $Apps, $Data, $Tmp | Out-Null
-foreach ($d in "claude", "npm-global", "npm-cache", "strata\profiles", "strata\connections", "strata\home", "strata\models") {
+foreach ($d in "claude", "npm-global", "npm-cache", "strata\profiles", "strata\connections", "strata\home") {
   New-Item -ItemType Directory -Force -Path (Join-Path $Data $d) | Out-Null
 }
 
@@ -123,10 +124,14 @@ if (A-Installer $StrataVersion) {
   $script = Join-Path $Tmp "strata-install.ps1"
   Telecharger "https://github.com/Niko1221/Strata/releases/latest/download/install.ps1" $script
   New-Item -ItemType Directory -Force -Path $Strata | Out-Null
-  $sauve = @{ STRATA_DATA_DIR = $env:STRATA_DATA_DIR; STRATA_NO_PATH = $env:STRATA_NO_PATH; TEMP = $env:TEMP; TMP = $env:TMP }
+  $sauve = @{ STRATA_DATA_DIR = $env:STRATA_DATA_DIR; STRATA_NO_PATH = $env:STRATA_NO_PATH; TEMP = $env:TEMP; TMP = $env:TMP
+    STRATA_COMPONENTS_DIR = $env:STRATA_COMPONENTS_DIR; STRATA_SETTINGS_FILE = $env:STRATA_SETTINGS_FILE }
   try {
     $env:STRATA_DATA_DIR = $Strata
     $env:STRATA_NO_PATH = "1"
+    # Mêmes emplacements que env.cmd, pour la vérification « strata update --check » de l'installateur
+    $env:STRATA_COMPONENTS_DIR = Join-Path $Strata "components"
+    $env:STRATA_SETTINGS_FILE = Join-Path $Data "strata\settings.json"
     $env:TEMP = $Tmp; $env:TMP = $Tmp
     $p = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$script`"" -Wait -PassThru -NoNewWindow
     if ($p.ExitCode -ne 0) { throw "Échec de l'installation de Strata (code $($p.ExitCode))" }
@@ -141,10 +146,26 @@ if (A-Installer $StrataVersion) {
   Set-Content -Path $StrataVersion -Value $version.Name -Encoding ASCII -NoNewline
   Write-Host "  Version : $($version.Name)"
 }
+foreach ($d in "install", "components", "models", "mcp") { New-Item -ItemType Directory -Force -Path (Join-Path $Strata $d) | Out-Null }
+
+# Serveur MCP de Strata : absent du paquet terminal, pris dans les sources de la même
+# version (tag de la dernière release, à défaut la branche main).
+$StrataMcp = Join-Path $Strata "mcp\strata_mcp.py"
+if (A-Installer $StrataMcp) {
+  Etape "Strata (serveur MCP)"
+  $tag = "main"
+  try { $tag = (Invoke-RestMethod -Uri "https://api.github.com/repos/Niko1221/Strata/releases/latest" -UseBasicParsing).tag_name }
+  catch { Write-Warning "Version de Strata inconnue (API GitHub) : strata_mcp.py pris sur la branche main" }
+  Write-Host "  Sources : $tag"
+  Telecharger "https://raw.githubusercontent.com/Niko1221/Strata/$tag/terminal/tools/strata_mcp.py" $StrataMcp
+  Set-Content -Path (Join-Path $Strata "mcp\version.txt") -Value $tag -Encoding ASCII -NoNewline
+}
 
 # ---------------------------------------------------------------- Lanceurs
 Etape "Lanceurs"
 Copy-Item -Force (Join-Path $Lanceurs "*.cmd") $Racine
+New-Item -ItemType Directory -Force -Path (Join-Path $Racine "bin") | Out-Null
+Copy-Item -Force (Join-Path $Lanceurs "bin\*.cmd") (Join-Path $Racine "bin")
 Copy-Item -Force (Join-Path $PSScriptRoot "README.md") (Join-Path $Racine "LISEZMOI.md")
 Write-Host "  VSCode.cmd, Terminal-Claude.cmd, env.cmd copiés dans $Racine"
 
@@ -174,6 +195,13 @@ Executer $claude @("--version")
 Etape "Strata (vérification)"
 & (Join-Path $env:STRATA_BIN "strata.cmd") --help | Select-Object -First 5
 if ($LASTEXITCODE -ne 0) { Write-Warning "strata --help a renvoyé le code $LASTEXITCODE : tester Terminal-Claude.cmd puis « strata launch »" }
+
+# Déclare le serveur MCP de Strata dans Claude Code (portée utilisateur = data\claude).
+# « cmd /c strata-mcp » : pas de chemin absolu, strata-mcp.cmd est trouvé via le PATH de env.cmd.
+Etape "Strata (MCP dans Claude Code)"
+# Retire d'abord une déclaration plus ancienne du même nom, puis déclare l'actuelle
+cmd /c "`"`"$claude`" mcp remove --scope user strata >nul 2>nul`""
+Executer $claude @("mcp", "add", "--scope", "user", "strata", "--", "cmd", "/c", "strata-mcp")
 
 # ---------------------------------------------------------------- Extensions VS Code
 Etape "Extensions VS Code"
@@ -223,3 +251,4 @@ Write-Host "  - Terminal-Claude.cmd  : invite de commandes (claude, git, node, s
 Write-Host ""
 Write-Host "  Première utilisation : lancer Terminal-Claude.cmd, taper « claude » et se connecter."
 Write-Host "  Strata : « strata launch » pour choisir et lancer un modèle (voir LISEZMOI.md)"
+Write-Host "  MCP    : dans Claude Code, /mcp doit montrer « strata » connecté"

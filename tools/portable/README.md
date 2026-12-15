@@ -35,16 +35,18 @@ ClaudePortable\
 ├── VSCode.cmd            # ouvre VS Code (sur le dépôt s'il est présent)
 ├── Terminal-Claude.cmd   # invite de commandes : claude, git, node, npm, strata
 ├── env.cmd               # variables d'environnement, appelé par les deux autres
+├── bin\strata-mcp.cmd    # serveur MCP de Strata, lancé par Claude Code
 ├── LISEZMOI.md
 ├── apps\
 │   ├── vscode\           # Code.exe + data\ (extensions, réglages VS Code)
 │   ├── node\
 │   ├── git\
-│   └── strata\           # terminal\<version>\bin\strata.cmd, version.txt
+│   └── strata\           # terminal\<version>\ (strata.cmd, Python privé), components\,
+│                         # install\ (configs), models\, mcp\strata_mcp.py
 ├── data\
 │   ├── claude\           # CLAUDE_CONFIG_DIR : connexion, réglages, serveurs MCP
 │   ├── npm-global\       # claude.cmd
-│   ├── strata\           # profiles\, connections\, home\, models\
+│   ├── strata\           # settings.json, run-defaults.json, profiles\, connections\, home\, models\
 │   └── gitconfig         # configuration Git « globale », propre à la clé
 └── projets\aikido-kannagara\   # avec -AvecDepot
 ```
@@ -80,9 +82,12 @@ dernière version), avec deux réglages :
 - `STRATA_DATA_DIR` : le terminal Strata est installé dans `apps\strata` sur la clé ;
 - `STRATA_NO_PATH=1` : le PATH de l'utilisateur et le registre ne sont pas modifiés.
 
-`env.cmd` place ensuite sur la clé les profils, les connexions, les données et le
-dossier des modèles : `STRATA_PROFILE_DIR`, `STRATA_CONNECTION_DIR`,
-`STRATA_HOME` et `STRATA_INSTALL_DIR`.
+`env.cmd` place ensuite sur la clé tout ce que Strata écrirait dans le profil
+Windows : le moteur (`STRATA_COMPONENTS_DIR`), les réglages (`STRATA_SETTINGS_FILE`),
+les profils et `run-defaults.json` (`STRATA_PROFILE_DIR`), les connexions
+(`STRATA_CONNECTION_DIR`) et `STRATA_HOME`. Les modèles vont dans `apps\strata\models`.
+Avec `STRATA_SETTINGS_FILE`, Strata ignore une éventuelle installation faite
+sur le PC et n'utilise que celle de la clé.
 
 Lancer un modèle, depuis `Terminal-Claude.cmd` :
 
@@ -92,7 +97,27 @@ strata launch --status
 strata launch --stop
 ```
 
-Pour télécharger les modèles sur la clé : `strata launch --data-dir "%STRATA_INSTALL_DIR%"`.
+### Serveur MCP de Strata
+
+Le serveur MCP permet à Claude d'installer un modèle, de lancer et d'arrêter
+Strata, de lire ses journaux et de mesurer ses performances : outils
+`strata_status`, `strata_models`, `strata_scan`, `strata_install`, `strata_start`,
+`strata_stop`, `strata_logs`, `strata_benchmark`, `strata_connect_info`,
+`strata_remove` et `strata_reset_model`.
+
+- `strata_mcp.py` ne fait pas partie du paquet terminal : l'installateur le prend
+  dans les sources de la même version (tag de la dernière release) et le range
+  dans `apps\strata\mcp\`.
+- Il tourne avec le Python privé du paquet Strata, en mode Control
+  (`STRATA_CONTROL_INSTALL=1`) : pas de `.venv`, pas de `pip`.
+- Il est déclaré dans Claude Code (portée utilisateur, donc sur la clé) par
+  `claude mcp add --scope user strata -- cmd /c strata-mcp`. Sans chemin absolu,
+  la déclaration reste valable quand la lettre de la clé change.
+- Son état et ses journaux vont dans `apps\strata\install\.strata-mcp\`.
+
+Vérifier dans Claude Code avec `/mcp` (« strata » doit être connecté), puis
+demander par exemple « quel est l'état de Strata ? ». `strata_install` demande
+une confirmation avant de télécharger un modèle : il pèse 66 Go ou plus.
 
 ### Brancher Claude Code sur Strata (facultatif)
 
@@ -113,14 +138,11 @@ d'utiliser le compte Claude.
 - Windows 64 bits uniquement (les lanceurs sont des `.cmd`).
 - VS Code n'est pas mis à jour automatiquement (`update.mode: manual`) : relancer
   l'installateur avec `-MettreAJour`.
-- Strata garde certains fichiers dans le profil Windows du PC, faute de variable
-  documentée pour les déplacer : les composants du moteur
-  (`%LOCALAPPDATA%\Strata\components`, téléchargés au premier lancement sur
-  chaque PC) et `%APPDATA%\Strata\run-defaults.json`.
 - Strata a besoin d'une carte graphique prise en charge et d'un pilote récent
   (NVIDIA 580 ou plus pour CUDA 13).
-- Le serveur MCP de Strata (`strata_mcp.py`) n'est pas installé : il demande une
-  copie des sources de Strata.
+- Le serveur MCP a été testé ici sous Linux avec les fichiers du paquet Windows :
+  il démarre, liste ses 11 outils et répond à `strata_status`. Il n'a pas été
+  testé sous Windows.
 - Python n'est pas fourni : `tools/optimiser_images.py` reste facultatif dans le build.
 - Le déploiement (`deploy.sh`) attend une clé SSH : elle n'est pas sur la clé USB,
   et ne doit pas y être sans phrase de passe.
