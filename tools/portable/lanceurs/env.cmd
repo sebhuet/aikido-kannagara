@@ -41,6 +41,10 @@ rem --- Playwright : navigateurs (Chromium) et profil du serveur MCP sur la cle 
 set "PLAYWRIGHT_BROWSERS_PATH=%PORTABLE_APPS%\ms-playwright"
 set "PLAYWRIGHT_MCP_USER_DATA_DIR=%PORTABLE_DATA%\playwright\profil"
 
+rem --- SearXNG : recherche web locale (serveur MCP searxng) ---
+set "SEARXNG_URL=http://127.0.0.1:8888"
+set "SEARXNG_SETTINGS_PATH=%PORTABLE_DATA%\searxng\settings.yml"
+
 rem --- LibreOffice : profil sur la cle (variable de bootstrap lue par soffice) ---
 set "LO_PROFIL=%PORTABLE_DATA%\libreoffice"
 set "LO_PROFIL=%LO_PROFIL:\=/%"

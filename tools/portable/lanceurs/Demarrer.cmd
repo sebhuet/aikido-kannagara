@@ -8,6 +8,7 @@ rem   Demarrer.cmd code [dossier]    VS Code (par defaut : projets\aikido-kannag
 rem   Demarrer.cmd terminal          invite de commandes preparee
 rem   Demarrer.cmd claude            Claude Code dans une invite de commandes
 rem   Demarrer.cmd etat              chemins detectes et versions des outils
+rem   Demarrer.cmd recherche         SearXNG (recherche web locale) dans une fenetre
 setlocal
 call "%~dp0env.cmd" || (pause & exit /b 1)
 
@@ -23,6 +24,7 @@ if /i "%ACTION%"=="code" goto code
 if /i "%ACTION%"=="terminal" goto terminal
 if /i "%ACTION%"=="claude" goto claude
 if /i "%ACTION%"=="etat" goto etat
+if /i "%ACTION%"=="recherche" goto recherche
 if not "%ACTION%"=="" (echo Action inconnue : %ACTION% & exit /b 2)
 
 :menu
@@ -33,9 +35,11 @@ echo   1  VS Code (Claude Code, Office Viewer)
 echo   2  Terminal (claude, git, node, python, strata, soffice, pandoc)
 echo   3  Claude Code dans le terminal
 echo   4  Etat : chemins et versions
+echo   5  SearXNG : recherche web locale (%SEARXNG_URL%)
 echo   Q  Quitter
-choice /c 1234Q /n /m " Choix : "
-if errorlevel 5 exit /b 0
+choice /c 12345Q /n /m " Choix : "
+if errorlevel 6 exit /b 0
+if errorlevel 5 goto recherche
 if errorlevel 4 (call :afficher_etat & pause & goto menu)
 if errorlevel 3 goto claude
 if errorlevel 2 goto terminal
@@ -55,6 +59,11 @@ exit /b 0
 start "Claude Code" /d "%PROJET%" cmd /k claude
 exit /b 0
 
+:recherche
+start "SearXNG" /min "%PORTABLE_ROOT%\bin\searxng.cmd"
+echo SearXNG demarre : %SEARXNG_URL% (fenetre reduite "SearXNG", a fermer pour l'arreter)
+exit /b 0
+
 :etat
 call :afficher_etat
 exit /b 0
@@ -66,13 +75,15 @@ echo CLAUDE_CONFIG_DIR %CLAUDE_CONFIG_DIR%
 echo Strata            %STRATA_BIN%
 echo Profil LibreOffice %UserInstallation%
 echo.
-for %%C in (node git python claude strata pandoc qpdf pdftoppm soffice playwright playwright-mcp) do (
+for %%C in (node git python claude strata pandoc qpdf pdftoppm soffice playwright playwright-mcp mcp-searxng) do (
   where %%C >nul 2>nul && (echo   [ok] %%C) || (echo   [--] %%C introuvable)
 )
 echo.
 python -c "import docx, openpyxl, pptx, markitdown; print('  [ok] bibliotheques Python Office')" 2>nul || echo   [--] bibliotheques Python Office
 for /d %%D in ("%PLAYWRIGHT_BROWSERS_PATH%\chromium-*") do echo   [ok] Playwright : %%~nxD
 if not exist "%PLAYWRIGHT_BROWSERS_PATH%\" echo   [--] Chromium pour Playwright
+if exist "%PORTABLE_APPS%\searxng\src\searx\webapp.py" (echo   [ok] SearXNG installe) else (echo   [--] SearXNG)
+curl.exe -s -o nul --max-time 2 "%SEARXNG_URL%/healthz" 2>nul && (echo   [ok] SearXNG repond sur %SEARXNG_URL%) || (echo   [..] SearXNG arrete : il demarre a la premiere recherche)
 exit /b 0
 
 :derniere_racine

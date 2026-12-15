@@ -14,10 +14,11 @@
     apps\libreoffice  LibreOffice (conversion PDF, recalcul des formules)
     apps\poppler, apps\pandoc, apps\qpdf   pdftoppm, pandoc, qpdf
     apps\ms-playwright   Chromium pour Playwright (Node, Python, serveur MCP)
+    apps\searxng  SearXNG, métamoteur de recherche local (http://127.0.0.1:8888)
     data\...      réglages Claude (+ skills docx/xlsx/pptx/pdf), paquets npm, Strata, gitconfig
   puis installe Claude Code (npm), docx/pptxgenjs/sharp (npm), les extensions VS Code
   (Claude Code, Office Viewer, Excel Viewer) et déclare les serveurs MCP strata et
-  markitdown, playwright dans Claude Code.
+  markitdown, playwright et searxng (recherche web) dans Claude Code.
 
   Tout est relatif au dossier de destination : la clé peut changer de lettre.
   Relancer le script complète une installation existante ; -MettreAJour
@@ -103,7 +104,7 @@ function Vider($dossier) {
 }
 
 New-Item -ItemType Directory -Force -Path $Racine, $Apps, $Data, $Tmp | Out-Null
-foreach ($d in "claude\skills", "npm-global", "npm-cache", "strata\profiles", "strata\connections", "strata\home", "libreoffice", "playwright\profil") {
+foreach ($d in "claude\skills", "npm-global", "npm-cache", "strata\profiles", "strata\connections", "strata\home", "libreoffice", "playwright\profil", "searxng\tmp") {
   New-Item -ItemType Directory -Force -Path (Join-Path $Data $d) | Out-Null
 }
 
@@ -246,6 +247,42 @@ if ($MettreAJour -or -not (Test-Path $TemoinPaquets) -or ((Get-Content $TemoinPa
   Set-Content -Path $TemoinPaquets -Value $listePaquets -Encoding ASCII -NoNewline
 }
 
+# ---------------------------------------------------------------- SearXNG
+# Pas de version publiée ni de paquet PyPI : sources de la branche master. Ses
+# dépendances vont dans apps\searxng\lib (pip --target), à part des bibliothèques
+# Office : SearXNG fige des versions (python-dateutil 3.0...) qui pourraient les gêner.
+$SearXNG = Join-Path $Apps "searxng"
+$TemoinSearXNG = Join-Path $SearXNG "src\searx\webapp.py"
+if (A-Installer $TemoinSearXNG) {
+  Etape "SearXNG (recherche web locale)"
+  $zip = Join-Path $Tmp "searxng.zip"
+  Telecharger "https://github.com/searxng/searxng/archive/refs/heads/master.zip" $zip
+  $ext = Join-Path $Tmp "searxng"
+  if (Test-Path $ext) { Remove-Item -Recurse -Force $ext }
+  Extraire-Zip $zip $ext
+  foreach ($d in "src", "lib", "shim") {
+    $c = Join-Path $SearXNG $d
+    if (Test-Path $c) { Remove-Item -Recurse -Force $c }
+  }
+  Deplacer-Contenu $ext (Join-Path $SearXNG "src")
+  Remove-Item -Recurse -Force $ext
+  $env:PIP_CACHE_DIR = Join-Path $Tmp "pip-cache"
+  $env:PYTHONNOUSERSITE = "1"
+  Executer $Py @("-m", "pip", "install", "--no-warn-script-location", "--target", (Join-Path $SearXNG "lib"),
+    "-r", (Join-Path $SearXNG "src\requirements.txt"))
+  # Rustine : module Unix « pwd » importé par SearXNG, absent sous Windows
+  New-Item -ItemType Directory -Force -Path (Join-Path $SearXNG "shim") | Out-Null
+  Copy-Item -Force (Join-Path $PSScriptRoot "searxng\pwd.py") (Join-Path $SearXNG "shim\pwd.py")
+  if (-not (Test-Path $TemoinSearXNG)) { throw "searx\webapp.py introuvable après l'installation de SearXNG" }
+}
+# Réglages (créés une fois) : écoute locale seulement, format json pour le MCP, clé aléatoire
+$ReglagesSearXNG = Join-Path $Data "searxng\settings.yml"
+if (-not (Test-Path $ReglagesSearXNG)) {
+  $cle = -join ((1..2) | ForEach-Object { [Guid]::NewGuid().ToString("N") })
+  (Get-Content -Raw (Join-Path $PSScriptRoot "searxng\settings.yml")).Replace("CLE_A_REMPLACER", $cle) |
+    Set-Content -Path $ReglagesSearXNG -Encoding UTF8
+}
+
 # ---------------------------------------------------------------- LibreOffice
 # Installation « administrative » du MSI officiel (msiexec /a) : extrait les fichiers
 # sans rien installer sur le poste. Profil utilisateur sur la clé (UserInstallation).
@@ -365,6 +402,13 @@ Etape "Playwright (MCP dans Claude Code)"
 cmd /c "`"`"$claude`" mcp remove --scope user playwright >nul 2>nul`""
 Executer $claude @("mcp", "add", "--scope", "user", "playwright", "--", "cmd", "/c", "playwright-mcp", "--browser", "chromium")
 
+# Serveur MCP de recherche web (mcp-searxng) : searxng-mcp.cmd démarre SearXNG au besoin.
+# Fonctionne quel que soit le modèle (compte Claude ou modèle local Strata).
+Etape "SearXNG (MCP dans Claude Code)"
+Executer $npm @("install", "-g", "mcp-searxng")
+cmd /c "`"`"$claude`" mcp remove --scope user searxng >nul 2>nul`""
+Executer $claude @("mcp", "add", "--scope", "user", "searxng", "--", "cmd", "/c", "searxng-mcp")
+
 # ---------------------------------------------------------------- Extensions VS Code
 Etape "Extensions VS Code"
 $code = Join-Path $VsCode "bin\code.cmd"
@@ -415,5 +459,6 @@ Write-Host "  - Terminal-Claude.cmd  : invite de commandes (claude, git, node, p
 Write-Host ""
 Write-Host "  Première utilisation : lancer Terminal-Claude.cmd, taper « claude » et se connecter."
 Write-Host "  Strata : « strata launch » pour choisir et lancer un modèle (voir LISEZMOI.md)"
-Write-Host "  MCP    : dans Claude Code, /mcp doit montrer « strata », « markitdown » et « playwright » connectés"
+Write-Host "  MCP    : dans Claude Code, /mcp doit montrer strata, markitdown, playwright et searxng connectés"
+Write-Host "  Web    : SearXNG démarre tout seul à la première recherche (fenêtre réduite « SearXNG »)"
 Write-Host "  Office : les skills docx, xlsx, pptx et pdf sont dans data\claude\skills"

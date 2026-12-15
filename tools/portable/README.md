@@ -17,6 +17,7 @@ Elle sert à travailler sur le site depuis n'importe quel PC Windows.
 | Pandoc | Markdown ⇄ docx, suivi des modifications | github.com/jgm/pandoc |
 | Skills de Claude | docx, xlsx, pptx, pdf : savoir-faire de Claude sur ces formats | github.com/anthropics/skills (Apache 2.0) |
 | docx, pptxgenjs, sharp | Bibliothèques JavaScript utilisées par les skills | npmjs.com |
+| SearXNG + mcp-searxng | Recherche web locale (métamoteur), utilisable aussi avec le modèle local de Strata | github.com/searxng/searxng |
 | Playwright + Chromium | Piloter un navigateur : tests du site, captures, html2pptx ; Node, Python et serveur MCP | playwright.dev |
 
 ## Préparer la clé
@@ -55,12 +56,14 @@ ClaudePortable\
 │   ├── libreoffice\      # program\soffice.exe
 │   ├── poppler\, pandoc\, qpdf\, uv\
 │   ├── ms-playwright\    # Chromium (PLAYWRIGHT_BROWSERS_PATH)
+│   ├── searxng\          # src\ (sources), lib\ (dépendances), shim\pwd.py
 │   └── strata\           # terminal\<version>\ (strata.cmd, Python privé), components\,
 │                         # install\ (configs), models\, mcp\strata_mcp.py
 ├── data\
 │   ├── claude\           # CLAUDE_CONFIG_DIR : connexion, réglages, serveurs MCP, skills\
 │   ├── libreoffice\      # profil LibreOffice (UserInstallation)
 │   ├── playwright\profil\  # profil du navigateur du serveur MCP Playwright
+│   ├── searxng\          # settings.yml (clé secrète propre à la clé), tmp\
 │   ├── derniere-racine.txt  # racine du dernier lancement
 │   ├── npm-global\       # claude.cmd
 │   ├── strata\           # settings.json, run-defaults.json, profiles\, connections\, home\, models\
@@ -82,6 +85,7 @@ Demarrer.cmd code [dossier]   VS Code (par défaut le dépôt du site)
 Demarrer.cmd terminal         invite de commandes préparée
 Demarrer.cmd claude           Claude Code dans une invite de commandes
 Demarrer.cmd etat             chemins détectés et outils trouvés ou manquants
+Demarrer.cmd recherche        démarre SearXNG (recherche web locale)
 ```
 
 Aucune configuration ne contient de chemin absolu : la clé peut changer de lettre
@@ -148,6 +152,31 @@ n'est écrit dans `%LOCALAPPDATA%\ms-playwright`.
 
 Chacun des trois réclame sa propre révision de Chromium : l'installateur les
 installe toutes, souvent la même.
+
+## Recherche web : SearXNG
+
+[SearXNG](https://github.com/searxng/searxng) interroge plusieurs moteurs (Google,
+Bing, DuckDuckGo, Wikipédia, etc.) depuis le PC, sans compte ni clé d'API. Le
+serveur MCP `searxng` ([mcp-searxng](https://www.npmjs.com/package/mcp-searxng))
+le met à disposition de Claude Code : outils `searxng_web_search` (recherche) et
+`web_url_read` (lecture d'une page).
+
+- **Avec le modèle local de Strata**, c'est le seul moyen de chercher sur le web :
+  la recherche intégrée de Claude passe par les serveurs d'Anthropic, et Strata
+  écarte cet outil. Avec le compte Claude, les deux coexistent.
+- **Démarrage automatique** : à la première recherche, `bin\searxng-mcp.cmd` lance
+  SearXNG dans une fenêtre réduite « SearXNG ». La fermer arrête SearXNG. Pour le
+  lancer à la main : `Demarrer.cmd recherche`, puis http://127.0.0.1:8888 dans un
+  navigateur.
+- **Réglages** : `data\searxng\settings.yml` (`SEARXNG_SETTINGS_PATH`). SearXNG
+  n'écoute que sur ce PC (127.0.0.1:8888), avec le format JSON activé pour le serveur
+  MCP. Les autres réglages sont ceux de SearXNG par défaut.
+- **Windows** : SearXNG n'est prévu que pour Linux. Un seul obstacle a été trouvé :
+  le module Unix `pwd`, importé mais inutilisé sans Valkey, que la rustine
+  `apps\searxng\shim\pwd.py` remplace. Testé sous Linux avec les mêmes réglages :
+  SearXNG répond et le serveur MCP fait ses recherches. Pas encore testé sous Windows.
+- Les moteurs peuvent limiter les recherches trop rapprochées (CAPTCHA, « too many
+  requests ») : SearXNG passe alors aux autres moteurs.
 
 ## Strata
 

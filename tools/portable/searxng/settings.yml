@@ -1,0 +1,22 @@
+# Réglages de SearXNG pour la distribution portable (copiés dans data\searxng\).
+# Seules les différences avec les réglages par défaut de SearXNG sont listées.
+use_default_settings: true
+
+general:
+  instance_name: "SearXNG portable"
+
+search:
+  # json : indispensable au serveur MCP (mcp-searxng)
+  formats:
+    - html
+    - json
+
+server:
+  # Accessible uniquement depuis ce PC
+  bind_address: "127.0.0.1"
+  port: 8888
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  # Remplacée par une clé aléatoire à l'installation
+  secret_key: "CLE_A_REMPLACER"
