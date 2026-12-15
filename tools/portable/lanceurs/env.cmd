@@ -19,12 +19,19 @@ set "CLAUDE_CODE_GIT_BASH_PATH=%PORTABLE_APPS%\git\bin\bash.exe"
 rem --- Git : configuration globale sur la cle (nom, e-mail, etc.) ---
 set "GIT_CONFIG_GLOBAL=%PORTABLE_DATA%\gitconfig"
 
-rem --- uv (Python gere) et Strata ---
-set "UV_TOOL_DIR=%PORTABLE_DATA%\uv\tools"
-set "UV_TOOL_BIN_DIR=%PORTABLE_DATA%\uv\bin"
-set "UV_PYTHON_INSTALL_DIR=%PORTABLE_DATA%\uv\python"
-set "UV_CACHE_DIR=%PORTABLE_DATA%\uv\cache"
-set "UV_PYTHON_PREFERENCE=only-managed"
-set "STRATA_CONFIG_PATH=%PORTABLE_DATA%\strata\servers.json"
+rem --- Strata (https://github.com/Niko1221/Strata) : profils, connexions, modeles ---
+rem Le dossier de version est note dans version.txt par l'installateur : la jonction
+rem terminal\current a un chemin absolu, cassee si la lettre de la cle change.
+set "STRATA_BIN="
+set "STRATA_VERSION="
+if exist "%PORTABLE_APPS%\strata\terminal\version.txt" (
+  set /p STRATA_VERSION=<"%PORTABLE_APPS%\strata\terminal\version.txt"
+)
+if defined STRATA_VERSION set "STRATA_BIN=%PORTABLE_APPS%\strata\terminal\%STRATA_VERSION%\bin"
+set "STRATA_DATA_DIR=%PORTABLE_APPS%\strata"
+set "STRATA_PROFILE_DIR=%PORTABLE_DATA%\strata\profiles"
+set "STRATA_CONNECTION_DIR=%PORTABLE_DATA%\strata\connections"
+set "STRATA_HOME=%PORTABLE_DATA%\strata\home"
+set "STRATA_INSTALL_DIR=%PORTABLE_DATA%\strata\models"
 
-set "PATH=%PORTABLE_APPS%\node;%NPM_CONFIG_PREFIX%;%PORTABLE_APPS%\git\cmd;%PORTABLE_APPS%\uv;%UV_TOOL_BIN_DIR%;%PORTABLE_APPS%\vscode\bin;%PATH%"
+set "PATH=%PORTABLE_APPS%\node;%NPM_CONFIG_PREFIX%;%PORTABLE_APPS%\git\cmd;%STRATA_BIN%;%PORTABLE_APPS%\vscode\bin;%PATH%"

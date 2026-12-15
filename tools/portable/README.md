@@ -9,9 +9,8 @@ Elle sert à travailler sur le site depuis n'importe quel PC Windows.
 | VS Code (mode portable) | Éditeur, extensions Claude Code et Prettier | update.code.visualstudio.com |
 | Node.js LTS | Claude Code, scripts `build-*.js` | nodejs.org |
 | Git for Windows portable | Git, et le bash dont Claude Code a besoin sous Windows | github.com/git-for-windows |
-| uv | Python géré, installation de Strata | github.com/astral-sh/uv |
 | Claude Code | CLI `claude` (paquet npm `@anthropic-ai/claude-code`) | npmjs.com |
-| Strata (Klavis) | Routeur MCP : un seul serveur MCP pour Claude, qui donne accès à d'autres | pypi.org/project/strata-mcp |
+| Strata (terminal) | Fait tourner des modèles d'IA ouverts sur la carte graphique du PC, avec une API compatible OpenAI et Anthropic | github.com/Niko1221/Strata |
 
 ## Préparer la clé
 
@@ -23,10 +22,10 @@ powershell -ExecutionPolicy Bypass -File tools\portable\installer.ps1 -Destinati
 
 - `-Destination` : dossier cible (par défaut `E:\Tools\ClaudePortable`).
 - `-AvecDepot` : clone aussi le dépôt du site dans `projets\aikido-kannagara`.
-- `-MettreAJour` : retélécharge VS Code, Node, Git et uv, et met à jour Claude Code
-  et Strata. Les extensions, réglages et connexions sont conservés.
+- `-MettreAJour` : retélécharge VS Code, Node, Git et Strata, et met à jour Claude Code. Les extensions, réglages et connexions sont conservés.
 
-Prévoir environ 1,5 Go et une connexion internet. Relancer le script sans option
+Prévoir environ 1,5 Go et une connexion internet, plus la place des modèles
+Strata (plusieurs dizaines de Go chacun) si on les garde sur la clé. Relancer le script sans option
 complète une installation interrompue.
 
 ## Contenu de la clé
@@ -34,19 +33,18 @@ complète une installation interrompue.
 ```
 ClaudePortable\
 ├── VSCode.cmd            # ouvre VS Code (sur le dépôt s'il est présent)
-├── Terminal-Claude.cmd   # invite de commandes : claude, git, node, npm, uv, strata
+├── Terminal-Claude.cmd   # invite de commandes : claude, git, node, npm, strata
 ├── env.cmd               # variables d'environnement, appelé par les deux autres
 ├── LISEZMOI.md
 ├── apps\
 │   ├── vscode\           # Code.exe + data\ (extensions, réglages VS Code)
 │   ├── node\
 │   ├── git\
-│   └── uv\
+│   └── strata\           # terminal\<version>\bin\strata.cmd, version.txt
 ├── data\
 │   ├── claude\           # CLAUDE_CONFIG_DIR : connexion, réglages, serveurs MCP
 │   ├── npm-global\       # claude.cmd
-│   ├── uv\               # Python géré et outil strata
-│   ├── strata\servers.json
+│   ├── strata\           # profiles\, connections\, home\, models\
 │   └── gitconfig         # configuration Git « globale », propre à la clé
 └── projets\aikido-kannagara\   # avec -AvecDepot
 ```
@@ -71,30 +69,58 @@ Toujours passer par `VSCode.cmd` ou `Terminal-Claude.cmd` : lancé directement,
 
 ## Strata
 
-L'installateur déclare Strata comme serveur MCP de Claude Code (portée
-utilisateur, donc dans `data\claude`). Strata lit sa liste de serveurs dans
-`data\strata\servers.json` (variable `STRATA_CONFIG_PATH`), vide au départ.
+[Strata](https://github.com/Niko1221/Strata) fait tourner des modèles d'IA
+ouverts (Qwen, Hy, etc.) sur la carte graphique du PC (NVIDIA, AMD, Intel Arc,
+Apple). Il sert une API compatible OpenAI et Anthropic, par défaut sur
+`http://127.0.0.1:8080`.
 
-Ajouter des serveurs, depuis `Terminal-Claude.cmd` :
+L'installateur lance l'installation officielle de Strata (`install.ps1` de la
+dernière version), avec deux réglages :
+
+- `STRATA_DATA_DIR` : le terminal Strata est installé dans `apps\strata` sur la clé ;
+- `STRATA_NO_PATH=1` : le PATH de l'utilisateur et le registre ne sont pas modifiés.
+
+`env.cmd` place ensuite sur la clé les profils, les connexions, les données et le
+dossier des modèles : `STRATA_PROFILE_DIR`, `STRATA_CONNECTION_DIR`,
+`STRATA_HOME` et `STRATA_INSTALL_DIR`.
+
+Lancer un modèle, depuis `Terminal-Claude.cmd` :
 
 ```
-strata add --type http github https://api.githubcopilot.com/mcp/ --header "Authorization:Bearer <jeton>"
-strata add --type stdio playwright npx @playwright/mcp@latest
-strata list
-strata enable <nom>  /  strata disable <nom>  /  strata remove <nom>
+strata launch
+strata launch --status
+strata launch --stop
 ```
 
-Puis vérifier dans Claude Code : `claude mcp list`, ou `/mcp` dans une session.
+Pour télécharger les modèles sur la clé : `strata launch --data-dir "%STRATA_INSTALL_DIR%"`.
 
-Attention : les jetons passés en `--header` ou `--env` sont écrits en clair dans
-`servers.json`. Ne pas prêter la clé, et ne jamais copier ce fichier dans le dépôt.
+### Brancher Claude Code sur Strata (facultatif)
+
+```
+strata connect claude-code
+```
+
+Cette commande affiche les réglages à utiliser : adresse, clé, modèle et taille de
+contexte. D'après la documentation de Strata, Claude Code a besoin de
+`CLAUDE_CODE_MAX_CONTEXT_TOKENS`. Il vaut mieux recopier ces réglages à la main
+dans `data\claude\settings.json`, rubrique `"env"`, plutôt qu'utiliser `--write` :
+rien n'indique que `--write` respecte `CLAUDE_CONFIG_DIR`. Il pourrait donc écrire
+dans le profil Windows et non sur la clé. Sans ces réglages, Claude Code continue
+d'utiliser le compte Claude.
 
 ## Limites connues
 
 - Windows 64 bits uniquement (les lanceurs sont des `.cmd`).
 - VS Code n'est pas mis à jour automatiquement (`update.mode: manual`) : relancer
   l'installateur avec `-MettreAJour`.
-- Python n'est pas ajouté au PATH. Pour `tools/optimiser_images.py` :
-  `uv run --with pillow python tools\optimiser_images.py`.
+- Strata garde certains fichiers dans le profil Windows du PC, faute de variable
+  documentée pour les déplacer : les composants du moteur
+  (`%LOCALAPPDATA%\Strata\components`, téléchargés au premier lancement sur
+  chaque PC) et `%APPDATA%\Strata\run-defaults.json`.
+- Strata a besoin d'une carte graphique prise en charge et d'un pilote récent
+  (NVIDIA 580 ou plus pour CUDA 13).
+- Le serveur MCP de Strata (`strata_mcp.py`) n'est pas installé : il demande une
+  copie des sources de Strata.
+- Python n'est pas fourni : `tools/optimiser_images.py` reste facultatif dans le build.
 - Le déploiement (`deploy.sh`) attend une clé SSH : elle n'est pas sur la clé USB,
   et ne doit pas y être sans phrase de passe.

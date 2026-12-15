@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Prépare une distribution portable VS Code + Claude Code + Strata (Klavis) sur
+  Prépare une distribution portable VS Code + Claude Code + Strata sur
   une clé USB ou un dossier quelconque, sans rien installer sur le poste.
 
 .DESCRIPTION
@@ -8,10 +8,10 @@
     apps\vscode   VS Code en mode portable (dossier data\ à côté de Code.exe)
     apps\node     Node.js LTS (zip officiel)
     apps\git      Git for Windows portable (bash requis par Claude Code)
-    apps\uv       uv d'Astral : Python géré + installation de Strata
-    data\...      réglages Claude, paquets npm, outils uv, config Strata, gitconfig
-  puis installe Claude Code (npm), l'extension VS Code Claude Code, Strata
-  (strata-mcp) et déclare Strata comme serveur MCP de Claude Code.
+    apps\strata   Strata, terminal (commande « strata ») : modèles d'IA en local
+                  https://github.com/Niko1221/Strata
+    data\...      réglages Claude, paquets npm, profils et modèles Strata, gitconfig
+  puis installe Claude Code (npm) et l'extension VS Code Claude Code.
 
   Tout est relatif au dossier de destination : la clé peut changer de lettre.
   Relancer le script complète une installation existante ; -MettreAJour
@@ -63,7 +63,7 @@ function Vider($dossier) {
 }
 
 New-Item -ItemType Directory -Force -Path $Racine, $Apps, $Data, $Tmp | Out-Null
-foreach ($d in "claude", "npm-global", "npm-cache", "uv", "strata") {
+foreach ($d in "claude", "npm-global", "npm-cache", "strata\profiles", "strata\connections", "strata\home", "strata\models") {
   New-Item -ItemType Directory -Force -Path (Join-Path $Data $d) | Out-Null
 }
 
@@ -111,14 +111,35 @@ if (A-Installer (Join-Path $Git "bin\bash.exe")) {
   if ($p.ExitCode -ne 0) { throw "Échec d'extraction de PortableGit" }
 }
 
-# ---------------------------------------------------------------- uv
-$Uv = Join-Path $Apps "uv"
-if (A-Installer (Join-Path $Uv "uv.exe")) {
-  Etape "uv (Python géré)"
-  $zip = Join-Path $Tmp "uv.zip"
-  Telecharger "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip" $zip
-  Vider $Uv
-  Extraire-Zip $zip $Uv
+# ---------------------------------------------------------------- Strata (terminal)
+# Installateur officiel, réglé par variables d'environnement :
+#   STRATA_DATA_DIR  dossier d'installation (sur la clé au lieu de %LOCALAPPDATA%\Strata)
+#   STRATA_NO_PATH=1 ne touche pas au PATH utilisateur (ni au registre)
+# Le script est téléchargé puis exécuté dans un PowerShell séparé, avec TEMP sur la clé.
+$Strata = Join-Path $Apps "strata"
+$StrataVersion = Join-Path $Strata "terminal\version.txt"
+if (A-Installer $StrataVersion) {
+  Etape "Strata (terminal)"
+  $script = Join-Path $Tmp "strata-install.ps1"
+  Telecharger "https://github.com/Niko1221/Strata/releases/latest/download/install.ps1" $script
+  New-Item -ItemType Directory -Force -Path $Strata | Out-Null
+  $sauve = @{ STRATA_DATA_DIR = $env:STRATA_DATA_DIR; STRATA_NO_PATH = $env:STRATA_NO_PATH; TEMP = $env:TEMP; TMP = $env:TMP }
+  try {
+    $env:STRATA_DATA_DIR = $Strata
+    $env:STRATA_NO_PATH = "1"
+    $env:TEMP = $Tmp; $env:TMP = $Tmp
+    $p = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$script`"" -Wait -PassThru -NoNewWindow
+    if ($p.ExitCode -ne 0) { throw "Échec de l'installation de Strata (code $($p.ExitCode))" }
+  }
+  finally { foreach ($k in $sauve.Keys) { [Environment]::SetEnvironmentVariable($k, $sauve[$k], "Process") } }
+  # terminal\current est une jonction à chemin absolu (lettre de lecteur figée) : on note
+  # plutôt le dossier de la version installée, que env.cmd relit à chaque lancement.
+  $version = Get-ChildItem -Directory (Join-Path $Strata "terminal") |
+    Where-Object { $_.Name -ne "current" -and (Test-Path (Join-Path $_.FullName "bin\strata.cmd")) } |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if (-not $version) { throw "Strata installé, mais terminal\<version>\bin\strata.cmd introuvable dans $Strata" }
+  Set-Content -Path $StrataVersion -Value $version.Name -Encoding ASCII -NoNewline
+  Write-Host "  Version : $($version.Name)"
 }
 
 # ---------------------------------------------------------------- Lanceurs
@@ -135,7 +156,7 @@ cmd /c "`"`"$envCmd`" && set`"" | ForEach-Object {
   if ($_ -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], "Process") }
 }
 Write-Host "  CLAUDE_CONFIG_DIR = $env:CLAUDE_CONFIG_DIR"
-Write-Host "  STRATA_CONFIG_PATH = $env:STRATA_CONFIG_PATH"
+Write-Host "  STRATA_BIN = $env:STRATA_BIN"
 
 function Executer($exe, [string[]]$arguments) {
   & $exe @arguments
@@ -149,25 +170,10 @@ Executer $npm @("install", "-g", "@anthropic-ai/claude-code@latest")
 $claude = Join-Path $Data "npm-global\claude.cmd"
 Executer $claude @("--version")
 
-# ---------------------------------------------------------------- Strata
-Etape "Strata (Klavis, strata-mcp)"
-$uvExe = Join-Path $Uv "uv.exe"
-if ($MettreAJour) { Executer $uvExe @("tool", "install", "--force", "--python", "3.12", "strata-mcp") }
-else { Executer $uvExe @("tool", "install", "--python", "3.12", "strata-mcp") }
-$strataConfig = $env:STRATA_CONFIG_PATH
-if (-not (Test-Path $strataConfig)) {
-  # Configuration vide : les serveurs s'ajoutent ensuite avec « strata add »
-  Set-Content -Path $strataConfig -Value '{ "mcp": { "servers": {} } }' -Encoding ASCII
-}
-
-# Déclare Strata dans Claude Code (portée utilisateur = data\claude sur la clé).
-# Commande « strata » sans chemin absolu : elle est trouvée via le PATH de env.cmd,
-# donc le changement de lettre de lecteur ne casse rien.
-cmd /c "`"`"$claude`" mcp get strata >nul 2>nul`""
-if ($LASTEXITCODE -ne 0) {
-  Executer $claude @("mcp", "add", "--scope", "user", "strata", "--", "strata")
-}
-else { Write-Host "  Strata est déjà déclaré dans Claude Code" }
+# Vérifie que la commande strata répond avec l'environnement portable
+Etape "Strata (vérification)"
+& (Join-Path $env:STRATA_BIN "strata.cmd") --help | Select-Object -First 5
+if ($LASTEXITCODE -ne 0) { Write-Warning "strata --help a renvoyé le code $LASTEXITCODE : tester Terminal-Claude.cmd puis « strata launch »" }
 
 # ---------------------------------------------------------------- Extensions VS Code
 Etape "Extensions VS Code"
@@ -212,8 +218,8 @@ Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 
 Etape "Terminé"
 Write-Host "  Distribution prête dans $Racine"
-Write-Host "  - VSCode.cmd           : VS Code portable avec Claude Code et Strata"
-Write-Host "  - Terminal-Claude.cmd  : invite de commandes (claude, git, node, uv, strata)"
+Write-Host "  - VSCode.cmd           : VS Code portable avec Claude Code"
+Write-Host "  - Terminal-Claude.cmd  : invite de commandes (claude, git, node, strata)"
 Write-Host ""
 Write-Host "  Première utilisation : lancer Terminal-Claude.cmd, taper « claude » et se connecter."
-Write-Host "  Ajouter des serveurs à Strata : strata add --type http <nom> <url>   (voir LISEZMOI.md)"
+Write-Host "  Strata : « strata launch » pour choisir et lancer un modèle (voir LISEZMOI.md)"

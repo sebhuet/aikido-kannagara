@@ -1,5 +1,5 @@
 @echo off
-rem Ouvre VS Code portable avec Claude Code et Strata.
+rem Ouvre VS Code portable avec Claude Code (et strata dans le terminal).
 rem Sans argument : ouvre le depot du site s'il est dans projets\aikido-kannagara.
 call "%~dp0env.cmd"
 
