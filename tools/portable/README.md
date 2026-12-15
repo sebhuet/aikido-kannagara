@@ -1,4 +1,4 @@
-# Distribution portable : VS Code + Claude Code + Strata
+# Distribution portable : VS Code + Claude Code + Strata + outils Office
 
 Une installation complète, sans droits administrateur et sans rien écrire sur le
 poste, à poser sur une clé USB ou dans un dossier (par exemple `E:\Tools`).
@@ -6,11 +6,18 @@ Elle sert à travailler sur le site depuis n'importe quel PC Windows.
 
 | Composant | Rôle | Source |
 | --- | --- | --- |
-| VS Code (mode portable) | Éditeur, extensions Claude Code et Prettier | update.code.visualstudio.com |
+| VS Code (mode portable) | Éditeur ; extensions Claude Code, Prettier, Office Viewer, Excel Viewer | update.code.visualstudio.com |
 | Node.js LTS | Claude Code, scripts `build-*.js` | nodejs.org |
 | Git for Windows portable | Git, et le bash dont Claude Code a besoin sous Windows | github.com/git-for-windows |
 | Claude Code | CLI `claude` (paquet npm `@anthropic-ai/claude-code`) | npmjs.com |
 | Strata (terminal) | Fait tourner des modèles d'IA ouverts sur la carte graphique du PC, avec une API compatible OpenAI et Anthropic | github.com/Niko1221/Strata |
+| Python 3.12 | python-docx, openpyxl, python-pptx, pandas, markitdown, pypdf, pdfplumber, reportlab, Pillow | python-build-standalone via uv |
+| LibreOffice | Conversion en PDF, recalcul des formules Excel, ouverture des .doc/.xls/.ppt | documentfoundation.org (MSI) |
+| Poppler, qpdf | `pdftoppm` (pages en images), `pdftotext`, fusion et découpe de PDF | github.com |
+| Pandoc | Markdown ⇄ docx, suivi des modifications | github.com/jgm/pandoc |
+| Skills de Claude | docx, xlsx, pptx, pdf : savoir-faire de Claude sur ces formats | github.com/anthropics/skills (Apache 2.0) |
+| docx, pptxgenjs, sharp | Bibliothèques JavaScript utilisées par les skills | npmjs.com |
+| Playwright + Chromium | Piloter un navigateur : tests du site, captures, html2pptx ; Node, Python et serveur MCP | playwright.dev |
 
 ## Préparer la clé
 
@@ -22,9 +29,11 @@ powershell -ExecutionPolicy Bypass -File tools\portable\installer.ps1 -Destinati
 
 - `-Destination` : dossier cible (par défaut `E:\Tools\ClaudePortable`).
 - `-AvecDepot` : clone aussi le dépôt du site dans `projets\aikido-kannagara`.
-- `-MettreAJour` : retélécharge VS Code, Node, Git et Strata, et met à jour Claude Code. Les extensions, réglages et connexions sont conservés.
+- `-MettreAJour` : retélécharge toutes les applications et les skills, et met à
+  jour Claude Code et les bibliothèques. Les extensions, réglages et connexions
+  sont conservés.
 
-Prévoir environ 1,5 Go et une connexion internet, plus la place des modèles
+Prévoir environ 4 Go (dont 1,5 Go pour LibreOffice et 1 Go pour Chromium) et une connexion internet, plus la place des modèles
 Strata (plusieurs dizaines de Go chacun) si on les garde sur la clé. Relancer le script sans option
 complète une installation interrompue.
 
@@ -32,31 +41,61 @@ complète une installation interrompue.
 
 ```
 ClaudePortable\
-├── VSCode.cmd            # ouvre VS Code (sur le dépôt s'il est présent)
-├── Terminal-Claude.cmd   # invite de commandes : claude, git, node, npm, strata
-├── env.cmd               # variables d'environnement, appelé par les deux autres
-├── bin\strata-mcp.cmd    # serveur MCP de Strata, lancé par Claude Code
+├── Demarrer.cmd          # lanceur principal : menu ou action (code, terminal, claude, etat)
+├── VSCode.cmd            # raccourci : Demarrer.cmd code
+├── Terminal-Claude.cmd   # raccourci : Demarrer.cmd terminal
+├── env.cmd               # variables d'environnement, appelé par tous les lanceurs
+├── bin\                  # strata-mcp.cmd, markitdown(.cmd) : en tête du PATH
 ├── LISEZMOI.md
 ├── apps\
 │   ├── vscode\           # Code.exe + data\ (extensions, réglages VS Code)
 │   ├── node\
 │   ├── git\
+│   ├── python\           # Python 3.12 + bibliothèques Office (paquets-office.txt)
+│   ├── libreoffice\      # program\soffice.exe
+│   ├── poppler\, pandoc\, qpdf\, uv\
+│   ├── ms-playwright\    # Chromium (PLAYWRIGHT_BROWSERS_PATH)
 │   └── strata\           # terminal\<version>\ (strata.cmd, Python privé), components\,
 │                         # install\ (configs), models\, mcp\strata_mcp.py
 ├── data\
-│   ├── claude\           # CLAUDE_CONFIG_DIR : connexion, réglages, serveurs MCP
+│   ├── claude\           # CLAUDE_CONFIG_DIR : connexion, réglages, serveurs MCP, skills\
+│   ├── libreoffice\      # profil LibreOffice (UserInstallation)
+│   ├── playwright\profil\  # profil du navigateur du serveur MCP Playwright
+│   ├── derniere-racine.txt  # racine du dernier lancement
 │   ├── npm-global\       # claude.cmd
 │   ├── strata\           # settings.json, run-defaults.json, profiles\, connections\, home\, models\
 │   └── gitconfig         # configuration Git « globale », propre à la clé
 └── projets\aikido-kannagara\   # avec -AvecDepot
 ```
 
-Tous les chemins sont calculés à partir du dossier de `env.cmd` : la clé peut
-changer de lettre de lecteur d'un PC à l'autre.
+## Le lanceur `Demarrer.cmd`
+
+`Demarrer.cmd` repère le dossier d'où il est lancé (`%~dp0`, chemin complet même
+via un raccourci ou depuis un autre dossier) et appelle `env.cmd`, qui en déduit
+tous les chemins. Tout ce qu'il ouvre hérite de ces variables : VS Code et son
+terminal, Claude Code et le Git Bash qu'il utilise, les serveurs MCP, Strata,
+Python, LibreOffice.
+
+```
+Demarrer.cmd                  menu
+Demarrer.cmd code [dossier]   VS Code (par défaut le dépôt du site)
+Demarrer.cmd terminal         invite de commandes préparée
+Demarrer.cmd claude           Claude Code dans une invite de commandes
+Demarrer.cmd etat             chemins détectés et outils trouvés ou manquants
+```
+
+Aucune configuration ne contient de chemin absolu : la clé peut changer de lettre
+d'un PC à l'autre. Les serveurs MCP sont déclarés par nom (`cmd /c strata-mcp`,
+`python -m markitdown_mcp`), trouvés via le PATH. Le lanceur signale un
+changement de lettre depuis le dernier lancement et une racine contenant des
+espaces, que LibreOffice supporte mal.
+
+`env.cmd` autorise aussi Git à ouvrir les dépôts de la clé (`safe.directory`),
+sinon refusés sur une clé exFAT (« dubious ownership »).
 
 ## Première utilisation
 
-1. Lancer `Terminal-Claude.cmd`.
+1. Lancer `Demarrer.cmd`, choix 4 (état) : tout doit être `[ok]`. Puis choix 2 (terminal).
 2. Configurer Git une fois pour la clé :
    ```
    git config --global user.name "Prénom Nom"
@@ -66,8 +105,49 @@ changer de lettre de lecteur d'un PC à l'autre.
    enregistrée dans `data\claude`, donc sur la clé.
 4. Lancer `VSCode.cmd` : l'extension Claude Code est dans la barre latérale.
 
-Toujours passer par `VSCode.cmd` ou `Terminal-Claude.cmd` : lancé directement,
-`Code.exe` reste portable mais ne voit ni `claude`, ni Git, ni Strata.
+Toujours passer par `Demarrer.cmd` (ou ses raccourcis) : lancé directement,
+`Code.exe` reste portable mais ne voit ni `claude`, ni Git, ni Strata, ni Python.
+
+## Documents Office (docx, xlsx, pptx, pdf)
+
+Dans Claude Code (terminal ou extension VS Code), il suffit de demander, par exemple :
+« résume ce compte rendu.docx », « fais un tableau xlsx des inscrits avec les
+totaux par cours », « transforme ce texte en présentation de 8 diapos », « fusionne
+ces PDF ».
+
+- **Skills** `docx`, `xlsx`, `pptx`, `pdf` (dans `data\claude\skills`) : Claude les
+  charge tout seul quand la demande porte sur ces formats. Elles décrivent la bonne
+  méthode (suivi des modifications Word, formules Excel recalculées, mise en page
+  des diapos, vérification visuelle) et s'appuient sur les outils ci-dessous.
+- **Serveur MCP markitdown** : lit un docx, pptx, xlsx ou pdf et le rend en Markdown.
+  Aussi en ligne de commande : `markitdown fichier.docx`.
+- **Python** : `python -m pip list` pour voir les bibliothèques. Toujours `python -m
+  module` plutôt que les `.exe` de `apps\python\Scripts` (chemin absolu figé).
+- **LibreOffice** : `soffice --headless --convert-to pdf fichier.pptx` ; profil
+  sur la clé (`data\libreoffice`).
+- **Poppler** : `pdftoppm -png -r 80 fichier.pdf apercu` pour voir les pages en image.
+- **Pandoc** : `pandoc notes.md -o notes.docx --reference-doc=modele.docx`.
+- **VS Code** : Office Viewer affiche docx, xlsx et pdf ; Excel Viewer les tableaux
+  xlsx et csv, sans quitter l'éditeur.
+
+Ajouter une bibliothèque Python : `python -m pip install --break-system-packages <nom>`.
+
+## Playwright et Chromium
+
+Chromium est installé dans `apps\ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`) ; rien
+n'est écrit dans `%LOCALAPPDATA%\ms-playwright`.
+
+- **Serveur MCP `playwright`** : Claude ouvre des pages, clique, remplit, lit la
+  console et prend des captures. Par exemple : « ouvre htdocs/index.html et vérifie
+  le menu en largeur mobile ». Son profil de navigateur (cookies, connexions) est
+  dans `data\playwright\profil`.
+- **Skill `webapp-testing`** : Claude écrit des scripts Playwright en Python pour
+  tester une page locale.
+- **Scripts** : `playwright` (Node, paquet global, `require("playwright")` grâce à
+  `NODE_PATH`) et `python -m playwright` (Python).
+
+Chacun des trois réclame sa propre révision de Chromium : l'installateur les
+installe toutes, souvent la même.
 
 ## Strata
 
@@ -143,6 +223,12 @@ d'utiliser le compte Claude.
 - Le serveur MCP a été testé ici sous Linux avec les fichiers du paquet Windows :
   il démarre, liste ses 11 outils et répond à `strata_status`. Il n'a pas été
   testé sous Windows.
-- Python n'est pas fourni : `tools/optimiser_images.py` reste facultatif dans le build.
+- Les skills de `anthropics/skills` évoluent : `-MettreAJour` reprend la dernière
+  version de la branche `main`.
+- Les noms d'archives de Poppler, Pandoc et qpdf sur GitHub sont cherchés par motif
+  (`Release-*.zip`, `*windows-x86_64.zip`, `*msvc64.zip`) : si un projet change ses
+  noms, l'installateur s'arrête avec un message clair.
+- LibreOffice est extrait par `msiexec /a` (installation « administrative ») :
+  rien n'est inscrit dans le registre ni dans le menu Démarrer.
 - Le déploiement (`deploy.sh`) attend une clé SSH : elle n'est pas sur la clé USB,
   et ne doit pas y être sans phrase de passe.

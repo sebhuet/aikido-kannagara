@@ -1,0 +1,3 @@
+#!/bin/sh
+# markitdown pour Git Bash (outil Bash de Claude Code) : python -m, sans .exe a chemin absolu
+exec python -m markitdown "$@"

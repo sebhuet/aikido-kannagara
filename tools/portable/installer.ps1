@@ -10,9 +10,14 @@
     apps\git      Git for Windows portable (bash requis par Claude Code)
     apps\strata   Strata, terminal (commande « strata ») : modèles d'IA en local
                   https://github.com/Niko1221/Strata
-    data\...      réglages Claude, paquets npm, profils et modèles Strata, gitconfig
-  puis installe Claude Code (npm), l'extension VS Code Claude Code, et déclare le
-  serveur MCP de Strata dans Claude Code (lanceur bin\strata-mcp.cmd).
+    apps\python   Python 3.12 + python-docx, openpyxl, python-pptx, pandas, markitdown, pypdf...
+    apps\libreoffice  LibreOffice (conversion PDF, recalcul des formules)
+    apps\poppler, apps\pandoc, apps\qpdf   pdftoppm, pandoc, qpdf
+    apps\ms-playwright   Chromium pour Playwright (Node, Python, serveur MCP)
+    data\...      réglages Claude (+ skills docx/xlsx/pptx/pdf), paquets npm, Strata, gitconfig
+  puis installe Claude Code (npm), docx/pptxgenjs/sharp (npm), les extensions VS Code
+  (Claude Code, Office Viewer, Excel Viewer) et déclare les serveurs MCP strata et
+  markitdown, playwright dans Claude Code.
 
   Tout est relatif au dossier de destination : la clé peut changer de lettre.
   Relancer le script complète une installation existante ; -MettreAJour
@@ -56,6 +61,40 @@ function Extraire-Zip($zip, $cible) {
 
 function A-Installer($dossier) { return $MettreAJour -or -not (Test-Path $dossier) }
 
+function Executer($exe, [string[]]$arguments) {
+  & $exe @arguments
+  if ($LASTEXITCODE -ne 0) { throw "Échec : $exe $($arguments -join ' ')" }
+}
+
+# Déplace le contenu de $source dans $cible ; si $source ne contient qu'un dossier
+# (archive « nom-version\... »), c'est le contenu de ce dossier qui est déplacé.
+function Deplacer-Contenu($source, $cible) {
+  $contenu = @(Get-ChildItem -Force $source)
+  if ($contenu.Count -eq 1 -and $contenu[0].PSIsContainer) { $source = $contenu[0].FullName }
+  New-Item -ItemType Directory -Force -Path $cible | Out-Null
+  Get-ChildItem -Force $source | Move-Item -Destination $cible
+}
+
+# Dernière version d'un dépôt GitHub : télécharge l'archive dont le nom correspond à
+# $motif et l'installe dans $cible ; $temoin est un fichier qui doit exister ensuite.
+function Installer-DepuisGitHub($titre, $depot, $motif, $cible, $temoin) {
+  if (-not (A-Installer $temoin)) { return }
+  Etape $titre
+  $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$depot/releases/latest" -UseBasicParsing
+  $asset = $release.assets | Where-Object { $_.name -match $motif } | Select-Object -First 1
+  if (-not $asset) { throw "Aucune archive « $motif » dans la dernière version de $depot" }
+  Write-Host "  Version : $($release.tag_name)"
+  $zip = Join-Path $Tmp $asset.name
+  Telecharger $asset.browser_download_url $zip
+  $ext = Join-Path $Tmp ("x-" + [IO.Path]::GetFileNameWithoutExtension($asset.name))
+  if (Test-Path $ext) { Remove-Item -Recurse -Force $ext }
+  Extraire-Zip $zip $ext
+  Vider $cible
+  Deplacer-Contenu $ext $cible
+  Remove-Item -Recurse -Force $ext
+  if (-not (Test-Path $temoin)) { throw "$temoin introuvable après l'installation de $depot" }
+}
+
 function Vider($dossier) {
   # Conserve data\ de VS Code (extensions et réglages) lors d'une mise à jour
   if (Test-Path $dossier) {
@@ -64,7 +103,7 @@ function Vider($dossier) {
 }
 
 New-Item -ItemType Directory -Force -Path $Racine, $Apps, $Data, $Tmp | Out-Null
-foreach ($d in "claude", "npm-global", "npm-cache", "strata\profiles", "strata\connections", "strata\home") {
+foreach ($d in "claude\skills", "npm-global", "npm-cache", "strata\profiles", "strata\connections", "strata\home", "libreoffice", "playwright\profil") {
   New-Item -ItemType Directory -Force -Path (Join-Path $Data $d) | Out-Null
 }
 
@@ -161,13 +200,114 @@ if (A-Installer $StrataMcp) {
   Set-Content -Path (Join-Path $Strata "mcp\version.txt") -Value $tag -Encoding ASCII -NoNewline
 }
 
+# ---------------------------------------------------------------- uv
+$Uv = Join-Path $Apps "uv"
+if (A-Installer (Join-Path $Uv "uv.exe")) {
+  Etape "uv (pour installer Python)"
+  $zip = Join-Path $Tmp "uv.zip"
+  Telecharger "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip" $zip
+  Vider $Uv
+  Extraire-Zip $zip $Uv
+}
+
+# ---------------------------------------------------------------- Python portable
+# CPython autonome (python-build-standalone) récupéré par uv puis sorti de son
+# arborescence : un dossier python\ déplaçable, sans .venv à chemins absolus.
+$Python = Join-Path $Apps "python"
+$Py = Join-Path $Python "python.exe"
+if (A-Installer $Py) {
+  Etape "Python 3.12 (portable)"
+  $env:UV_PYTHON_INSTALL_DIR = Join-Path $Tmp "uv-python"
+  $env:UV_PYTHON_BIN_DIR = Join-Path $Tmp "uv-bin"
+  $env:UV_CACHE_DIR = Join-Path $Tmp "uv-cache"
+  Executer (Join-Path $Uv "uv.exe") @("python", "install", "3.12")
+  $dir = Get-ChildItem -Directory $env:UV_PYTHON_INSTALL_DIR |
+    Where-Object { $_.Name -like "cpython-3.12*" -and (Test-Path (Join-Path $_.FullName "python.exe")) } | Select-Object -First 1
+  if (-not $dir) { throw "Python 3.12 introuvable après « uv python install »" }
+  Vider $Python
+  New-Item -ItemType Directory -Force -Path $Python | Out-Null
+  Get-ChildItem -Force $dir.FullName | Move-Item -Destination $Python
+}
+
+# Bibliothèques Office et PDF (utilisées aussi par les skills docx/xlsx/pptx/pdf).
+# Pillow sert en plus à tools/optimiser_images.py (build du site).
+$PaquetsPython = @("python-docx", "openpyxl", "python-pptx", "pandas", "lxml", "defusedxml",
+  "markitdown[docx,pptx,xlsx,xls,pdf]", "markitdown-mcp", "pypdf", "pdfplumber", "pypdfium2", "reportlab", "pillow",
+  "playwright")
+$TemoinPaquets = Join-Path $Python "paquets-office.txt"
+$listePaquets = $PaquetsPython -join " "
+if ($MettreAJour -or -not (Test-Path $TemoinPaquets) -or ((Get-Content $TemoinPaquets -Raw) -ne $listePaquets)) {
+  Etape "Bibliothèques Python (Office, PDF)"
+  $env:PIP_CACHE_DIR = Join-Path $Tmp "pip-cache"
+  $env:PYTHONNOUSERSITE = "1"
+  cmd /c "`"`"$Py`" -m pip --version >nul 2>nul`""
+  if ($LASTEXITCODE -ne 0) { Executer $Py @("-m", "ensurepip", "--upgrade") }
+  Executer $Py (@("-m", "pip", "install", "--upgrade", "--no-warn-script-location", "--break-system-packages") + $PaquetsPython)
+  Set-Content -Path $TemoinPaquets -Value $listePaquets -Encoding ASCII -NoNewline
+}
+
+# ---------------------------------------------------------------- LibreOffice
+# Installation « administrative » du MSI officiel (msiexec /a) : extrait les fichiers
+# sans rien installer sur le poste. Profil utilisateur sur la clé (UserInstallation).
+$LibreOffice = Join-Path $Apps "libreoffice"
+if (A-Installer (Join-Path $LibreOffice "program\soffice.exe")) {
+  Etape "LibreOffice"
+  $page = Invoke-WebRequest -Uri "https://download.documentfoundation.org/libreoffice/stable/" -UseBasicParsing
+  $v = [regex]::Matches($page.Content, 'href="(\d+\.\d+\.\d+)/"') | ForEach-Object { [version]$_.Groups[1].Value } |
+    Sort-Object -Descending | Select-Object -First 1
+  if (-not $v) { throw "Version de LibreOffice introuvable sur download.documentfoundation.org" }
+  Write-Host "  Version : $v"
+  $msi = Join-Path $Tmp "LibreOffice_$($v)_Win_x86-64.msi"
+  Telecharger "https://download.documentfoundation.org/libreoffice/stable/$v/win/x86_64/LibreOffice_$($v)_Win_x86-64.msi" $msi
+  $ext = Join-Path $Tmp "libreoffice"
+  if (Test-Path $ext) { Remove-Item -Recurse -Force $ext }
+  $p = Start-Process -FilePath "msiexec.exe" -ArgumentList "/a", "`"$msi`"", "/qn", "TARGETDIR=`"$ext`"" -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "Échec de l'extraction de LibreOffice (msiexec /a, code $($p.ExitCode))" }
+  $soffice = Get-ChildItem -Recurse -Filter soffice.exe $ext | Select-Object -First 1
+  if (-not $soffice) { throw "soffice.exe introuvable après l'extraction de LibreOffice" }
+  Vider $LibreOffice
+  New-Item -ItemType Directory -Force -Path $LibreOffice | Out-Null
+  Get-ChildItem -Force $soffice.Directory.Parent.FullName | Where-Object { $_.Extension -ne ".msi" } | Move-Item -Destination $LibreOffice
+  Remove-Item -Recurse -Force $ext
+}
+
+# ---------------------------------------------------------------- Poppler, Pandoc, qpdf
+Installer-DepuisGitHub "Poppler (pdftoppm, pdftotext)" "oschwartz10612/poppler-windows" '^Release-.*\.zip$' `
+  (Join-Path $Apps "poppler") (Join-Path $Apps "poppler\Library\bin\pdftoppm.exe")
+Installer-DepuisGitHub "Pandoc" "jgm/pandoc" 'windows-x86_64\.zip$' `
+  (Join-Path $Apps "pandoc") (Join-Path $Apps "pandoc\pandoc.exe")
+Installer-DepuisGitHub "qpdf" "qpdf/qpdf" 'msvc64\.zip$' `
+  (Join-Path $Apps "qpdf") (Join-Path $Apps "qpdf\bin\qpdf.exe")
+
+# ---------------------------------------------------------------- Skills documents de Claude
+# https://github.com/anthropics/skills (Apache 2.0) : docx, xlsx, pptx, pdf, rangées dans
+# data\claude\skills (CLAUDE_CONFIG_DIR) : Claude Code les charge dans tous les projets.
+$Skills = Join-Path $Data "claude\skills"
+if (A-Installer (Join-Path $Skills "docx\SKILL.md")) {
+  Etape "Skills de Claude (docx, xlsx, pptx, pdf, webapp-testing)"
+  $zip = Join-Path $Tmp "skills.zip"
+  Telecharger "https://github.com/anthropics/skills/archive/refs/heads/main.zip" $zip
+  $ext = Join-Path $Tmp "skills"
+  if (Test-Path $ext) { Remove-Item -Recurse -Force $ext }
+  Extraire-Zip $zip $ext
+  $src = Get-ChildItem -Directory $ext | Select-Object -First 1
+  foreach ($nom in "docx", "xlsx", "pptx", "pdf", "webapp-testing") {
+    $de = Join-Path $src.FullName "skills\$nom"
+    if (-not (Test-Path (Join-Path $de "SKILL.md"))) { throw "Skill $nom introuvable dans anthropics/skills" }
+    $vers = Join-Path $Skills $nom
+    if (Test-Path $vers) { Remove-Item -Recurse -Force $vers }
+    Copy-Item -Recurse $de $vers
+  }
+  Remove-Item -Recurse -Force $ext
+}
+
 # ---------------------------------------------------------------- Lanceurs
 Etape "Lanceurs"
 Copy-Item -Force (Join-Path $Lanceurs "*.cmd") $Racine
 New-Item -ItemType Directory -Force -Path (Join-Path $Racine "bin") | Out-Null
-Copy-Item -Force (Join-Path $Lanceurs "bin\*.cmd") (Join-Path $Racine "bin")
+Copy-Item -Force (Join-Path $Lanceurs "bin\*") (Join-Path $Racine "bin")
 Copy-Item -Force (Join-Path $PSScriptRoot "README.md") (Join-Path $Racine "LISEZMOI.md")
-Write-Host "  VSCode.cmd, Terminal-Claude.cmd, env.cmd copiés dans $Racine"
+Write-Host "  Demarrer.cmd, VSCode.cmd, Terminal-Claude.cmd, env.cmd et bin\ copiés dans $Racine"
 
 # Charge dans cette session PowerShell les variables définies par env.cmd
 Etape "Environnement portable"
@@ -179,17 +319,27 @@ cmd /c "`"`"$envCmd`" && set`"" | ForEach-Object {
 Write-Host "  CLAUDE_CONFIG_DIR = $env:CLAUDE_CONFIG_DIR"
 Write-Host "  STRATA_BIN = $env:STRATA_BIN"
 
-function Executer($exe, [string[]]$arguments) {
-  & $exe @arguments
-  if ($LASTEXITCODE -ne 0) { throw "Échec : $exe $($arguments -join ' ')" }
-}
-
 # ---------------------------------------------------------------- Claude Code (CLI)
 Etape "Claude Code (CLI)"
 $npm = Join-Path $Node "npm.cmd"
 Executer $npm @("install", "-g", "@anthropic-ai/claude-code@latest")
 $claude = Join-Path $Data "npm-global\claude.cmd"
 Executer $claude @("--version")
+
+# Bibliothèques JavaScript des skills : docx (Word), pptxgenjs (PowerPoint), sharp (images)
+Etape "Bibliothèques npm (docx, pptxgenjs, sharp)"
+Executer $npm @("install", "-g", "docx", "pptxgenjs", "sharp")
+
+# ---------------------------------------------------------------- Playwright + Chromium
+# Navigateurs dans apps\ms-playwright (PLAYWRIGHT_BROWSERS_PATH, défini par env.cmd).
+# Chaque Playwright réclame sa propre révision de Chromium : celle du paquet Node,
+# celle du serveur MCP et celle du paquet Python sont installées (souvent partagées).
+Etape "Playwright (Node, MCP, Python) et Chromium"
+Executer $npm @("install", "-g", "playwright", "@playwright/mcp")
+$npmBin = Join-Path $Data "npm-global"
+Executer (Join-Path $npmBin "playwright.cmd") @("install", "chromium")
+Executer (Join-Path $npmBin "playwright-mcp.cmd") @("install-browser", "chromium")
+Executer $Py @("-m", "playwright", "install", "chromium")
 
 # Vérifie que la commande strata répond avec l'environnement portable
 Etape "Strata (vérification)"
@@ -203,10 +353,23 @@ Etape "Strata (MCP dans Claude Code)"
 cmd /c "`"`"$claude`" mcp remove --scope user strata >nul 2>nul`""
 Executer $claude @("mcp", "add", "--scope", "user", "strata", "--", "cmd", "/c", "strata-mcp")
 
+# Serveur MCP markitdown : convertit docx, pptx, xlsx, pdf en Markdown pour Claude.
+# « python » est trouvé via le PATH de env.cmd (apps\python) : pas de chemin absolu.
+Etape "markitdown (MCP dans Claude Code)"
+cmd /c "`"`"$claude`" mcp remove --scope user markitdown >nul 2>nul`""
+Executer $claude @("mcp", "add", "--scope", "user", "markitdown", "--", "python", "-m", "markitdown_mcp")
+
+# Serveur MCP Playwright : Claude pilote Chromium (naviguer, cliquer, capturer l'écran).
+# Profil du navigateur sur la clé (PLAYWRIGHT_MCP_USER_DATA_DIR, défini par env.cmd).
+Etape "Playwright (MCP dans Claude Code)"
+cmd /c "`"`"$claude`" mcp remove --scope user playwright >nul 2>nul`""
+Executer $claude @("mcp", "add", "--scope", "user", "playwright", "--", "cmd", "/c", "playwright-mcp", "--browser", "chromium")
+
 # ---------------------------------------------------------------- Extensions VS Code
 Etape "Extensions VS Code"
 $code = Join-Path $VsCode "bin\code.cmd"
-foreach ($ext in "anthropic.claude-code", "esbenp.prettier-vscode") {
+# Office Viewer : aperçu docx, xlsx, pdf... ; Excel Viewer : tableaux xlsx et csv
+foreach ($ext in "anthropic.claude-code", "esbenp.prettier-vscode", "cweijan.vscode-office", "GrapeCity.gc-excelviewer") {
   Executer $code @("--install-extension", $ext, "--force")
 }
 
@@ -246,9 +409,11 @@ Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 
 Etape "Terminé"
 Write-Host "  Distribution prête dans $Racine"
+Write-Host "  - Demarrer.cmd         : menu (VS Code, terminal, Claude, état des outils)"
 Write-Host "  - VSCode.cmd           : VS Code portable avec Claude Code"
-Write-Host "  - Terminal-Claude.cmd  : invite de commandes (claude, git, node, strata)"
+Write-Host "  - Terminal-Claude.cmd  : invite de commandes (claude, git, node, python, strata, soffice...)"
 Write-Host ""
 Write-Host "  Première utilisation : lancer Terminal-Claude.cmd, taper « claude » et se connecter."
 Write-Host "  Strata : « strata launch » pour choisir et lancer un modèle (voir LISEZMOI.md)"
-Write-Host "  MCP    : dans Claude Code, /mcp doit montrer « strata » connecté"
+Write-Host "  MCP    : dans Claude Code, /mcp doit montrer « strata », « markitdown » et « playwright » connectés"
+Write-Host "  Office : les skills docx, xlsx, pptx et pdf sont dans data\claude\skills"
